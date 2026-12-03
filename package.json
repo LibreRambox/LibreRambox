@@ -59,7 +59,7 @@
 		"@mantine/hooks": "9.8.2",
 		"@mantine/modals": "9.8.2",
 		"@mantine/notifications": "9.8.2",
-		"@tabler/icons-react": "3.51.0",
+		"@tabler/icons-react": "3.53.0",
 		"@types/mousetrap": "1.6.15",
 		"@types/react": "19.3.0",
 		"@types/react-dom": "19.3.0",
