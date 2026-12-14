@@ -89,7 +89,7 @@ You are always welcome to check the code! ;)
 
 Translations are shipped as checked-in locale files in `resources/languages`.
 
-## [Install on Mac]
+## Install on Mac
 
 LibreRambox is currently not notarized, so macOS will complain about the file being "broken". 
 You can download it and remove the quarantine flag using 
