@@ -89,7 +89,19 @@ You are always welcome to check the code! ;)
 
 Translations are shipped as checked-in locale files in `resources/languages`.
 
-## [Install on Linux - Steps](https://github.com/ramboxapp/LibreRambox/wiki/Install-on-Linux)
+## [Install on Mac]
+
+LibreRambox is currently not notarized, so macOS will complain about the file being "broken". 
+You can download it and remove the quarantine flag using 
+```
+xattr -r -d com.apple.quarantine /Applications/LibreRambox.app
+```
+Or you can download it using homebrew
+
+```
+brew install --cask librerambox/tap/librerambox
+```
+
 
 ## [Contributing](./CONTRIBUTING.md)
 
