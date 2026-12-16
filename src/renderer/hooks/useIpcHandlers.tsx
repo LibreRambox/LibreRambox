@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Button, Text } from '@mantine/core';
+import { Button, Group, Loader, Progress, Text } from '@mantine/core';
 import { ipc, remote } from '../electron';
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
@@ -59,6 +59,11 @@ export async function askForMediaAccess() {
 	await remote.systemPreferences.askForMediaAccess('camera');
 }
 
+const formatMB = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
+
+// Last percentage shown, so the banner isn't re-rendered for every tiny progress event
+let lastDownloadPercent = -1;
+
 // Messages from the main process (menu, tray, updater)
 export function useIpcHandlers() {
 	useEffect(() => {
@@ -70,13 +75,44 @@ export function useIpcHandlers() {
 			'autoUpdater:update-not-available': () => alert('You are up to date!', 'You have the latest version of LibreRambox.'),
 			'autoUpdater:update-available': (_e, version: string) => alert('New Version available!', 'LibreRambox ' + (version || '') + ' is available. Please wait until LibreRambox downloads the new version and asks you to install it.'),
 			'autoUpdater:error': (_e, message: string) => alert('Update check failed', <><Text>Could not check for updates.</Text><Text mt="sm">{message || ''}</Text></>, 'red'),
+			'autoUpdater:download-progress': (_e, info: { version: string | null; percent: number; transferred: number; total: number; bytesPerSecond: number }) => {
+				const percent = Math.min(100, Math.floor(info.percent || 0));
+				if ( percent === lastDownloadPercent ) return;
+				lastDownloadPercent = percent;
+				showUpdateBanner(
+					<Group gap="sm" wrap="nowrap">
+						<Text size="sm"><b>Downloading LibreRambox{info.version ? ' ' + info.version : ''}...</b> {percent}% ({formatMB(info.transferred)} of {formatMB(info.total)} MB)</Text>
+						<Progress value={percent} w={160} size="md" color="white" bg="rgba(255, 255, 255, 0.3)" />
+					</Group>,
+				);
+			},
 			'autoUpdater:update-downloaded': (_e, info: { version: string }) => {
+				lastDownloadPercent = -1;
 				console.log('Update downloaded!', info);
 				showUpdateBanner(
 					<>
 						<Text size="sm"><b>New version is ready to be installed ({info.version})!</b> Click the following button to install it now.</Text>
-						<Button size="xs" onClick={() => ipc.send('autoUpdater:quit-and-install')}>Install now</Button>
+						<Button size="xs" onClick={() => {
+							// Give feedback right away, LibreRambox restarts once the update is installed
+							showUpdateBanner(
+								<Group gap="xs" wrap="nowrap">
+									<Loader size="xs" color="white" />
+									<Text size="sm"><b>Installing LibreRambox {info.version}...</b> The app will restart in a moment.</Text>
+								</Group>,
+							);
+							ipc.send('autoUpdater:quit-and-install');
+						}}>Install now</Button>
 						<Button size="xs" variant="white" component="a" href="https://github.com/LibreRambox/LibreRambox/releases/latest" target="_blank">Changelog</Button>
+					</>,
+				);
+			},
+			// "Install now" did not result in a restart
+			'autoUpdater:install-failed': (_e, info: { message: string; version?: string; url: string }) => {
+				console.error('Installing the update failed:', info);
+				showUpdateBanner(
+					<>
+						<Text size="sm"><b>The update could not be installed automatically.</b> {info.message}</Text>
+						<Button size="xs" component="a" href={info.url} target="_blank">Download{info.version ? ' ' + info.version : ''}</Button>
 					</>,
 				);
 			},

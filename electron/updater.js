@@ -26,6 +26,10 @@ let checking = false;         // a check is in progress
 let manual = false;           // the current check was started by the user (show "up to date" / errors)
 let availableVersion = null;  // version found by electron-updater during the current check
 let downloadedInfo = null;    // set once an update has been downloaded and is ready to install
+let installTimer = null;      // set while "Install now" is waiting for the app to quit and install
+let restoreQuitHandlers = null;
+
+const INSTALL_TIMEOUT = 60 * 1000; // give up if the app hasn't quit by then
 
 const send = (channel, ...args) => {
 	if ( mainWindow && !mainWindow.isDestroyed() ) mainWindow.webContents.send(channel, ...args);
@@ -117,6 +121,15 @@ autoUpdater.on('update-available', (info) => {
 	availableVersion = info.version;
 	if ( manual ) send('autoUpdater:update-available', info.version);
 });
+autoUpdater.on('download-progress', (progress) => {
+	send('autoUpdater:download-progress', {
+		 version: availableVersion
+		,percent: progress.percent
+		,transferred: progress.transferred
+		,total: progress.total
+		,bytesPerSecond: progress.bytesPerSecond
+	});
+});
 autoUpdater.on('update-not-available', () => {
 	if ( manual ) send('autoUpdater:update-not-available');
 });
@@ -124,8 +137,21 @@ autoUpdater.on('update-downloaded', (info) => {
 	downloadedInfo = { version: info.version, releaseName: info.releaseName, releaseDate: info.releaseDate };
 	send('autoUpdater:update-downloaded', downloadedInfo);
 });
+// "Install now" didn't lead to a restart (e.g. macOS refused the update because of its code signature):
+// bring the window back to normal and tell the user, otherwise it looks like the button does nothing.
+const installFailed = (error) => {
+	if ( !installTimer ) return;
+	clearTimeout(installTimer);
+	installTimer = null;
+	if ( restoreQuitHandlers ) restoreQuitHandlers();
+	restoreQuitHandlers = null;
+	const version = downloadedInfo && downloadedInfo.version;
+	send('autoUpdater:install-failed', { message: String((error && error.message) || error || 'Unknown error'), version, url: releasePage(version) });
+};
+
 autoUpdater.on('error', (error) => {
 	console.error('AutoUpdater error:', error);
+	if ( installTimer ) return installFailed(error);
 	// An update was found but could not be downloaded/installed automatically:
 	// still let the user know so they can get it from GitHub.
 	// (Errors during the check itself are handled in checkForUpdates.)
@@ -137,9 +163,24 @@ const initialize = (window) => {
 	autoUpdater.on('checking-for-update', () => send('autoUpdater:checking-for-update'));
 
 	ipcMain.on('autoUpdater:quit-and-install', (event) => {
-		app.removeAllListeners('window-all-closed');
-		BrowserWindow.getAllWindows().forEach((browserWindow) => browserWindow.removeAllListeners('close'));
-		autoUpdater.quitAndInstall(true, true);
+		if ( installTimer ) return; // already installing
+		installTimer = setTimeout(() => installFailed(new Error('The update was not installed in time.')), INSTALL_TIMEOUT);
+
+		// Window close handlers would keep the app running (hide to tray), remove them while installing
+		const saved = [[app, 'window-all-closed', app.listeners('window-all-closed')]];
+		BrowserWindow.getAllWindows().forEach((browserWindow) => saved.push([browserWindow, 'close', browserWindow.listeners('close')]));
+		saved.forEach(([emitter, name]) => emitter.removeAllListeners(name));
+		restoreQuitHandlers = () => saved.forEach(([emitter, name, listeners]) => {
+			if ( emitter.isDestroyed && emitter.isDestroyed() ) return;
+			listeners.forEach((listener) => emitter.on(name, listener));
+		});
+
+		try {
+			autoUpdater.quitAndInstall(true, true);
+		} catch (error) {
+			console.error('quitAndInstall failed:', error);
+			installFailed(error);
+		}
 	});
 	ipcMain.on('autoUpdater:check-for-updates', (event, options) => {
 		checkForUpdates(!options || options.manual !== false);
