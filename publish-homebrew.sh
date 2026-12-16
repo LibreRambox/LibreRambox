@@ -47,7 +47,7 @@ cask "${CASK}" do
   end
 
   depends_on arch: :arm64
-  depends_on macos: ">= :monterey"
+  depends_on macos: :ventura
 
   app "LibreRambox.app"
 
